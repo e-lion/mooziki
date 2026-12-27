@@ -9,7 +9,10 @@ services:
     ports:
       - "127.0.0.1:54329:5432"
     volumes:
-      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - ./db/local-novapay.sql:/docker-entrypoint-initdb.d/000_novapay.sql:ro
+      - ./db/migrations/001_booths.sql:/docker-entrypoint-initdb.d/001_booths.sql:ro
+      - ./db/migrations/002_app_login.sql:/docker-entrypoint-initdb.d/002_app_login.sql:ro
+      - ./db/migrations/003_payments.sql:/docker-entrypoint-initdb.d/003_payments.sql:ro
       - mooziki-db:/var/lib/postgresql/data
 volumes:
   mooziki-db:

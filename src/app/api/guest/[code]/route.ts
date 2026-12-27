@@ -1,14 +1,12 @@
-import { boothByCode, guestRequests } from "@/lib/booths";
-import { guestId } from "@/lib/guest";
-import type { GuestView } from "@/lib/types";
+import { after } from "next/server";
+import { boothByCode } from "@/lib/booths";
+import { guestView } from "@/lib/guest";
+import { settleBooth } from "@/lib/payments";
 
 export async function GET(_: Request, { params }: { params: Promise<{ code: string }> }) {
   const booth = await boothByCode((await params).code);
   if (!booth) return Response.json({ error: "No such booth" }, { status: 404 });
-  const guest = await guestId();
-  const view: GuestView = {
-    open: booth.open,
-    requests: guest ? await guestRequests(booth.id, guest) : [],
-  };
-  return Response.json(view, { headers: { "Cache-Control": "private, no-store" } });
+  // Open pages keep payments and refunds moving, so a missed message from NovaPay is caught.
+  after(() => settleBooth(booth.id));
+  return Response.json(await guestView(booth), { headers: { "Cache-Control": "private, no-store" } });
 }

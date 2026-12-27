@@ -6,11 +6,13 @@ import {
   guestRequests, moveTrack, setOpen, undoMove,
 } from "../src/lib/booths.ts";
 import { db } from "../src/lib/db.ts";
+import { owner } from "./owner.ts";
 
 const made: string[] = [];
 after(async () => {
-  if (made.length) await db()`delete from mooziki_booths where id = any(${made})`;
+  if (made.length) await owner`delete from mooziki_booths where id = any(${made})`;
   await db().end();
+  await owner.end();
 });
 
 async function booth(name = "DJ Test") {
@@ -101,7 +103,7 @@ test("requests older than 12 hours disappear and can be asked for again", async 
   const b = await booth();
   const g = randomUUID();
   await addRequest(b.id, g, song(), 99);
-  await db()`update mooziki_song_requests set created_at = now() - interval '13 hours' where booth_id = ${b.id}`;
+  await owner`update mooziki_song_requests set created_at = now() - interval '13 hours' where booth_id = ${b.id}`;
   assert.equal((await view(b.key)).length, 0);
   assert.ok((await addRequest(b.id, g, song(), 99)).ok);
   assert.equal((await view(b.key))[0].people, 1);

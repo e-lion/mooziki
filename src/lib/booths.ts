@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { TransactionSql } from "postgres";
 import { db } from "./db.ts";
 import type { BoothView, GuestRequest, Move, QueueRow, Result, Song } from "./types.ts";
 
@@ -69,54 +70,116 @@ export function checkSong(song: Song): Song | null {
   return { trackId: song.trackId, title, artist, artUrl };
 }
 
+/** Everything that changes a request or its payment holds this first. */
+export async function lockBooth(sql: TransactionSql, boothId: string) {
+  const [booth] = await sql`select is_open from mooziki_booths where id = ${boothId} for update`;
+  return booth as { is_open: boolean } | undefined;
+}
+
+export async function expireOld(sql: TransactionSql, boothId: string) {
+  await sql`
+    update mooziki_song_requests set status = 'expired', updated_at = now()
+    where booth_id = ${boothId} and status in ('paying', 'waiting', 'queued')
+      and created_at <= now() - interval '12 hours'`;
+}
+
+/**
+ * Adds a request and gives back its id, or null if the guest already has it in.
+ * With `pay`, the DJ won't see it until the payment is confirmed.
+ */
 export async function addRequest(
   boothId: string,
   guestId: string,
   input: Song,
   fee: number,
-): Promise<Result> {
+  pay?: { reference: string; phoneHash: string },
+): Promise<Result<string | null>> {
   const song = checkSong(input);
   if (!song) return fail("That song couldn't be requested. Search for it again.");
 
-  const result = await db().begin(async (sql): Promise<Result> => {
+  const result = await db().begin(async (sql): Promise<Result<string | null>> => {
     // Locking the booth makes the limits and the pause switch hold under a rush.
-    const [booth] = await sql`select is_open from mooziki_booths where id = ${boothId} for update`;
+    const booth = await lockBooth(sql, boothId);
     if (!booth) return fail("This booth no longer exists.");
     if (!booth.is_open) return fail("Requests are paused. Try again in a bit.");
 
-    await sql`
-      update mooziki_song_requests set status = 'expired', updated_at = now()
-      where booth_id = ${boothId} and status in ('waiting', 'queued')
-        and created_at <= now() - interval '12 hours'`;
+    await expireOld(sql, boothId);
 
     const [n] = await sql`
       select count(*)::int as total,
         (count(*) filter (where guest_id = ${guestId}))::int as mine,
         coalesce(bool_or(guest_id = ${guestId} and track_id = ${song.trackId}), false) as already,
         coalesce(bool_or(status = 'queued' and track_id = ${song.trackId}), false) as queued
-      from mooziki_song_requests where booth_id = ${boothId} and status in ('waiting', 'queued')`;
+      from mooziki_song_requests r where booth_id = ${boothId} and (status in ('waiting', 'queued')
+        or (status = 'paying' and exists (select from mooziki_payments p
+          where p.request_id = r.id and p.state in ('starting', 'pending'))))`;
 
     if (n.already) return { ok: true, data: null };
     if (n.mine >= MAX_ACTIVE)
       return fail(`You have ${MAX_ACTIVE} requests in. Wait for one to play, then add another.`);
     if (n.total >= MAX_BOOTH_ACTIVE) return fail("The DJ's list is full. Try again in a bit.");
 
+    if (pay) {
+      const refusal = await tooManyPrompts(sql, guestId, pay.phoneHash);
+      if (refusal) return fail(refusal);
+    }
+
+    // Trying again replaces an unpaid attempt. If its money turns up later, it's refunded.
     await sql`
-      insert into mooziki_song_requests (booth_id, guest_id, track_id, title, artist, art_url, fee_amount, status)
+      update mooziki_song_requests set status = 'expired', updated_at = now()
+      where booth_id = ${boothId} and guest_id = ${guestId} and track_id = ${song.trackId} and status = 'paying'`;
+    const [request] = await sql`
+      insert into mooziki_song_requests
+        (booth_id, guest_id, track_id, title, artist, art_url, fee_amount, is_test, status)
       values (${boothId}, ${guestId}, ${song.trackId}, ${song.title}, ${song.artist}, ${song.artUrl},
-        ${fee}, ${n.queued ? "queued" : "waiting"})`;
-    return { ok: true, data: null };
+        ${fee}, ${!pay}, ${pay ? "paying" : n.queued ? "queued" : "waiting"})
+      returning id`;
+    if (pay)
+      await sql`
+        insert into mooziki_payments (request_id, reference, amount, phone_hash)
+        values (${request.id}, ${pay.reference}, ${fee}, ${pay.phoneHash})`;
+    return { ok: true, data: request.id };
   });
-  return result as Result;
+  return result as Result<string | null>;
+}
+
+/** Stops anyone pestering a phone with prompts, and keeps us under NovaPay's 20 a minute. */
+async function tooManyPrompts(sql: TransactionSql, guestId: string, phoneHash: string) {
+  // One at a time across all booths, so these counts hold under a rush.
+  await sql`select pg_advisory_xact_lock(hashtext('mooziki_prompts'))`;
+  const [n] = await sql`
+    select (count(*) filter (where p.created_at > now() - interval '1 minute'))::int as minute,
+      coalesce(bool_or(p.state in ('starting', 'pending') and r.guest_id = ${guestId}
+        and p.created_at > now() - interval '5 minutes'), false) as mine,
+      coalesce(bool_or(p.state in ('starting', 'pending') and p.phone_hash = ${phoneHash}
+        and p.created_at > now() - interval '5 minutes'), false) as phone,
+      (count(*) filter (where p.phone_hash = ${phoneHash} and p.state in ('starting', 'pending', 'failed')))::int as unpaid
+    from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
+    where p.created_at > now() - interval '1 hour'`;
+  if (n.mine) return "Finish the payment on your phone first, then send another song.";
+  if (n.phone) return "That number already has a payment waiting. Finish it first.";
+  if (n.unpaid >= 5) return "That number has had too many unpaid prompts. Try again in an hour.";
+  if (n.minute >= 15) return "Lots of people are paying right now. Try again in a minute.";
+  return null;
 }
 
 export async function guestRequests(boothId: string, guestId: string): Promise<GuestRequest[]> {
   const rows = await db()<GuestRequest[]>`
-    select id, track_id::float8 as "trackId", title, artist, art_url as "artUrl", status
-    from mooziki_song_requests
-    where booth_id = ${boothId} and guest_id = ${guestId} and status <> 'expired'
-      and created_at > now() - interval '12 hours'
-    order by created_at desc limit 50`;
+    select r.id, track_id::float8 as "trackId", title, artist, art_url as "artUrl", status, p.receipt,
+      case
+        when p.state in ('starting', 'pending') then 'pending'
+        when p.state = 'failed' then p.failure
+        when p.state = 'refunded' then 'refunded'
+        when p.state = 'refund_failed' or (p.state in ('refund_due', 'refunding')
+          and r.updated_at < now() - interval '1 day') then 'delayed'
+        when p.state in ('refund_due', 'refunding') then 'refunding'
+      end as payment
+    from mooziki_song_requests r left join mooziki_payments p on p.request_id = r.id
+    where booth_id = ${boothId} and guest_id = ${guestId} and (
+      (status <> 'expired' and r.created_at > now() - interval '12 hours')
+      or p.state in ('refund_due', 'refunding', 'refund_failed')
+      or (p.state = 'refunded' and p.updated_at > now() - interval '3 days'))
+    order by r.created_at desc limit 50`;
   return [...rows];
 }
 
@@ -125,12 +188,16 @@ export async function boothView(booth: Booth): Promise<BoothView> {
     select track_id::float8 as "trackId", status, min(title) as title, min(artist) as artist,
       min(art_url) as "artUrl", count(*)::int as people
     from mooziki_song_requests
-    where booth_id = ${booth.id} and status <> 'expired' and created_at > now() - interval '12 hours'
+    where booth_id = ${booth.id} and status not in ('expired', 'paying') and created_at > now() - interval '12 hours'
     group by track_id, status
     order by case when status in ('waiting', 'queued') then min(created_at) end asc nulls last,
       max(updated_at) desc
     limit 400`;
-  return { open: booth.open, rows: [...rows] };
+  const [earned] = await db()<{ requests: number; amount: number }[]>`
+    select count(*)::int as requests, coalesce(sum(p.amount), 0)::int as amount
+    from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
+    where r.booth_id = ${booth.id} and r.status = 'played' and p.state = 'paid'`;
+  return { open: booth.open, rows: [...rows], earned };
 }
 
 export async function moveTrack(
@@ -144,13 +211,19 @@ export async function moveTrack(
   if (!Number.isSafeInteger(trackId)) return fail("That request can't be changed.");
   const ids = await db().begin(async (sql) => {
     // Same lock as addRequest, so a song can't split across two lists.
-    await sql`select 1 from mooziki_booths where id = ${boothId} for update`;
+    await lockBooth(sql, boothId);
     const rows = await sql`
       update mooziki_song_requests set status = ${to}, updated_at = now()
       where booth_id = ${boothId} and track_id = ${trackId} and status = ${from}
         and created_at > now() - interval '12 hours'
       returning id`;
-    return rows.map((r) => r.id as string);
+    const ids = rows.map((r) => r.id as string);
+    if (to === "skipped" && ids.length)
+      // The minute's wait leaves room to undo.
+      await sql`
+        update mooziki_payments set state = 'refund_due', refund_due_at = now() + interval '1 minute', updated_at = now()
+        where request_id = any(${ids}::uuid[]) and state = 'paid'`;
+    return ids;
   });
   return { ok: true, data: { ids, from } };
 }
@@ -158,11 +231,27 @@ export async function moveTrack(
 export async function undoMove(boothId: string, move: Move): Promise<Result> {
   if (!["waiting", "queued"].includes(move?.from) || !Array.isArray(move.ids) || move.ids.length > 400)
     return fail("That can't be undone.");
+  const ids = move.ids.map(String);
   try {
-    await db()`
-      update mooziki_song_requests set status = ${move.from}, updated_at = now()
-      where booth_id = ${boothId} and id::text = any(${move.ids.map(String)}) and status <> 'expired'`;
-    return { ok: true, data: null };
+    const result = await db().begin(async (sql): Promise<Result> => {
+      await lockBooth(sql, boothId);
+      const [gone] = await sql`
+        select 1 from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
+        where r.booth_id = ${boothId} and r.id::text = any(${ids}) and (p.state in ('refunding', 'refunded', 'refund_failed')
+          or (p.state = 'refund_due' and (p.refund_due_at <= now() or p.refund_tries > 0)))
+        limit 1`;
+      if (gone) return fail("That song is already being refunded.");
+      await sql`
+        update mooziki_payments p set state = 'paid', refund_due_at = null, updated_at = now()
+        from mooziki_song_requests r
+        where r.id = p.request_id and r.booth_id = ${boothId} and r.id::text = any(${ids}) and p.state = 'refund_due'`;
+      // Never 'paying': the ids come from the browser, and that would be a free request.
+      await sql`
+        update mooziki_song_requests set status = ${move.from}, updated_at = now()
+        where booth_id = ${boothId} and id::text = any(${ids}) and status not in ('expired', 'paying')`;
+      return { ok: true, data: null };
+    });
+    return result as Result;
   } catch (e) {
     // Unique violation: the guest already has a newer active request for it.
     if ((e as { code?: string }).code === "23505")
