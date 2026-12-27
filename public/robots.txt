@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /booth/
-Sitemap: https://ngoma-noma.vercel.app/sitemap.xml
+Sitemap: https://mooziki.novaworks.pro/sitemap.xml

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { findBooth, openBooth } from "@/app/actions";
+import { findBooth, openBooth } from "@/lib/act";
 import { useStored } from "@/hooks/use-stored";
 
 const OFFLINE = "Couldn't connect. Check your connection and try again.";
