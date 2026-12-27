@@ -2,7 +2,7 @@
 
 import { QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { moveSong, setBoothOpen, undoMove } from "@/app/actions";
+import { moveSong, setBoothOpen, undoMove } from "@/lib/act";
 import { useLive } from "@/hooks/use-live";
 import { store } from "@/hooks/use-stored";
 import type { BoothView, Move, QueueRow } from "@/lib/types";

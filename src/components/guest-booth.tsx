@@ -2,7 +2,7 @@
 
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { requestSong } from "@/app/actions";
+import { requestSong } from "@/lib/act";
 import { useLive } from "@/hooks/use-live";
 import type { GuestRequest, GuestView, Song, Status } from "@/lib/types";
 import { Art } from "./art";

@@ -20,7 +20,7 @@ export function makePassword() {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { password, sql } = makePassword();
-  const address = `postgres://mooziki_app.jyzbeemwbwccgcysyhhb:${password}@POOLER_HOST:6543/postgres?sslmode=require`;
+  const address = `postgres://mooziki_app.jyzbeemwbwccgcysyhhb:${password}@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require`;
   // The secret goes to the clipboard, never the screen, so it can't end up in a log or chat.
   const copied = spawnSync(process.env.CLIPBOARD_COMMAND ?? "pbcopy", { input: address });
   if (copied.status !== 0) {
@@ -31,11 +31,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 The new DATABASE_URL is on your clipboard. It's a secret, so it isn't shown here.
 
 1. Paste it into Vercel as DATABASE_URL before copying anything else.
-   Replace POOLER_HOST with the host Supabase shows under Connect, "Transaction pooler".
+   It's complete, so there's nothing to edit. Save it.
 
 2. Then run this in the Supabase SQL editor (Novaworks project):
 
 ${sql}
+
+3. Redeploy in Vercel, so the live site picks up the new address.
 
 Run this again any time to change the password.
 `);

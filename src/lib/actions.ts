@@ -1,5 +1,4 @@
-"use server";
-
+import "server-only";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import * as booths from "@/lib/booths";
