@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /auth/
+Disallow: /booth/
 Sitemap: https://ngoma-noma.vercel.app/sitemap.xml

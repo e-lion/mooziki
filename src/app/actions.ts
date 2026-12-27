@@ -1,79 +1,61 @@
 "use server";
-import { createClient } from '@/lib/supabase/server';
-import { revalidatePath } from 'next/cache';
-import { Database } from '@/lib/database.types';
 
-/**
- * Creates a new song request.
- * Securely fetches the user from the server to prevent attendee_id spoofing.
- */
-export async function createRequestAction(formData: {
-  song_title: string;
-  song_artist: string;
-  song_art_url: string;
-  dj_id: string | null;
-}) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+import { randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
+import * as booths from "@/lib/booths";
+import { GUEST_COOKIE, guestId, requestFee } from "@/lib/guest";
+import type { Move, Result, Song } from "@/lib/types";
 
-  if (!user) throw new Error("Unauthorized");
+const noBooth = { ok: false as const, error: "This booth link doesn't work any more." };
 
-  const baseFee = process.env.NEXT_PUBLIC_BASE_FEE ? parseInt(process.env.NEXT_PUBLIC_BASE_FEE) : 99;
-
-  const { error } = await (supabase
-    .from('requests') as any)
-    .insert({
-      attendee_id: user.id,
-      dj_id: formData.dj_id,
-      song_title: formData.song_title,
-      song_artist: formData.song_artist,
-      song_art_url: formData.song_art_url,
-      fee_amount: baseFee,
-      status: 'pending'
-    });
-
-  if (error) throw new Error(error.message);
-
-  revalidatePath('/attendee');
-  return { success: true };
+export async function openBooth(djName: string) {
+  return booths.createBooth(djName);
 }
 
-/**
- * Updates the status of a request.
- * Verifies that the user is a DJ and owns the request before updating.
- */
-export async function updateRequestStatusAction(
-  requestId: string, 
-  newStatus: 'pending' | 'accepted' | 'played' | 'rejected'
-) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+export async function findBooth(code: string): Promise<Result<string>> {
+  if (!booths.cleanCode(String(code))) return { ok: false, error: "Enter the code from the DJ's screen." };
+  const booth = await booths.boothByCode(String(code));
+  return booth
+    ? { ok: true, data: booth.code }
+    : { ok: false, error: "No booth has that code. Check the DJ's screen and try again." };
+}
 
-  if (!user || user.user_metadata?.role !== 'dj') {
-    throw new Error("Only DJs can update request statuses");
+export async function requestSong(code: string, song: Song): Promise<Result> {
+  const booth = await booths.boothByCode(String(code));
+  if (!booth) return { ok: false, error: "This booth no longer exists." };
+
+  let guest = await guestId();
+  if (!guest) {
+    guest = randomUUID();
+    (await cookies()).set(GUEST_COOKIE, guest, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24 * 30,
+      path: "/",
+    });
   }
+  return booths.addRequest(booth.id, guest, song, requestFee());
+}
 
-  // Double check that this DJ is actually assigned to the request
-  const { data: request } = await supabase
-    .from('requests')
-    .select('dj_id')
-    .eq('id', requestId)
-    .single() as any;
+export async function moveSong(
+  key: string,
+  trackId: number,
+  from: Move["from"],
+  to: "queued" | "played" | "skipped",
+): Promise<Result<Move>> {
+  const booth = await booths.boothByKey(key);
+  return booth ? booths.moveTrack(booth.id, trackId, from, to) : noBooth;
+}
 
-  if (!request || (request.dj_id && request.dj_id !== user.id)) {
-    throw new Error("Unauthorized to update this request");
-  }
+export async function undoMove(key: string, move: Move): Promise<Result> {
+  const booth = await booths.boothByKey(key);
+  return booth ? booths.undoMove(booth.id, move) : noBooth;
+}
 
-  const { error } = await (supabase
-    .from('requests') as any)
-    .update({ 
-      status: newStatus,
-      dj_id: user.id
-    })
-    .eq('id', requestId);
-
-  if (error) throw new Error(error.message);
-
-  revalidatePath('/dj');
-  return { success: true };
+export async function setBoothOpen(key: string, open: boolean): Promise<Result> {
+  const booth = await booths.boothByKey(key);
+  if (!booth) return noBooth;
+  await booths.setOpen(booth.id, open === true);
+  return { ok: true, data: null };
 }
