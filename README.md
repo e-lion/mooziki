@@ -89,7 +89,8 @@ Nothing tells you when a DJ asks, so check the page regularly.
 
 | Address | Who | What |
 | --- | --- | --- |
-| `/` | Everyone | Join a booth by code, or open one |
+| `/` | Guests | Join a booth by code |
+| `/dj` | DJs | Open a booth |
 | `/r/CODE` | Guests | Search, request, follow status |
 | `/booth/KEY` | The DJ | Queue, QR code, pause, earnings. The key is the only access control |
 | `/payouts/KEY` | The owner | DJs' withdrawals. Same idea, one key |
