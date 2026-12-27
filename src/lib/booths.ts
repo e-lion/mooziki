@@ -92,7 +92,7 @@ export async function addRequest(
   guestId: string,
   input: Song,
   fee: number,
-  pay?: { reference: string; phoneHash: string },
+  pay?: { reference: string; phoneHash: string; addressHash: string | null },
 ): Promise<Result<string | null>> {
   const song = checkSong(input);
   if (!song) return fail("That song couldn't be requested. Search for it again.");
@@ -120,7 +120,7 @@ export async function addRequest(
     if (n.total >= MAX_BOOTH_ACTIVE) return fail("The DJ's list is full. Try again in a bit.");
 
     if (pay) {
-      const refusal = await tooManyPrompts(sql, guestId, pay.phoneHash);
+      const refusal = await tooManyPrompts(sql, guestId, pay.phoneHash, pay.addressHash);
       if (refusal) return fail(refusal);
     }
 
@@ -136,30 +136,38 @@ export async function addRequest(
       returning id`;
     if (pay)
       await sql`
-        insert into mooziki_payments (request_id, reference, amount, phone_hash)
-        values (${request.id}, ${pay.reference}, ${fee}, ${pay.phoneHash})`;
+        insert into mooziki_payments (request_id, reference, amount, phone_hash, address_hash)
+        values (${request.id}, ${pay.reference}, ${fee}, ${pay.phoneHash}, ${pay.addressHash})`;
     return { ok: true, data: request.id };
   });
   return result as Result<string | null>;
 }
 
 /** Stops anyone pestering a phone with prompts, and keeps us under NovaPay's 20 a minute. */
-async function tooManyPrompts(sql: TransactionSql, guestId: string, phoneHash: string) {
+async function tooManyPrompts(sql: TransactionSql, guestId: string, phoneHash: string, addressHash: string | null) {
   // One at a time across all booths, so these counts hold under a rush.
   await sql`select pg_advisory_xact_lock(hashtext('mooziki_prompts'))`;
+  const unpaid = sql`(p.state in ('starting', 'pending', 'failed') and p.failure is distinct from 'not_sent')`;
   const [n] = await sql`
     select (count(*) filter (where p.created_at > now() - interval '1 minute'))::int as minute,
       coalesce(bool_or(p.state in ('starting', 'pending') and r.guest_id = ${guestId}
         and p.created_at > now() - interval '5 minutes'), false) as mine,
       coalesce(bool_or(p.state in ('starting', 'pending') and p.phone_hash = ${phoneHash}
         and p.created_at > now() - interval '5 minutes'), false) as phone,
-      (count(*) filter (where p.phone_hash = ${phoneHash} and p.state in ('starting', 'pending', 'failed')))::int as unpaid
+      (count(*) filter (where p.phone_hash = ${phoneHash} and ${unpaid}))::int as unpaid,
+      (count(*) filter (where p.address_hash = ${addressHash} and ${unpaid}
+        and p.created_at > now() - interval '1 minute'))::int as "networkMinute",
+      (count(*) filter (where p.address_hash = ${addressHash} and ${unpaid}))::int as "networkUnpaid",
+      (count(*) filter (where p.address_hash = ${addressHash} and p.receipt is not null))::int as "networkPaid"
     from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
     where p.created_at > now() - interval '1 hour'`;
   if (n.mine) return "Finish the payment on your phone first, then send another song.";
   if (n.phone) return "That number already has a payment waiting. Finish it first.";
   if (n.unpaid >= 5) return "That number has had too many unpaid prompts. Try again in an hour.";
-  if (n.minute >= 15) return "Lots of people are paying right now. Try again in a minute.";
+  // A whole venue can share one network, so each guest there who pays makes room for another.
+  if (n.networkUnpaid >= 20 + n.networkPaid)
+    return "Too many unpaid prompts from this network. Switch off Wi-Fi and try again.";
+  if (n.minute >= 15 || n.networkMinute >= 10) return "Lots of people are paying right now. Try again in a minute.";
   return null;
 }
 

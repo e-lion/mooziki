@@ -28,20 +28,32 @@ export function cleanPhone(input: unknown) {
   return digits ? `254${digits[1]}` : null;
 }
 
+/** The same for everyone on one network: an IPv6 network has countless addresses, all with the same first half. */
+function network(address: string) {
+  if (!address.includes(":") || address.includes(".")) return address;
+  const [start, end] = address.split("::").map((half) => half.split(":").filter(Boolean));
+  const groups = end ? [...start, ...Array(Math.max(0, 8 - start.length - end.length)).fill("0"), ...end] : start;
+  return groups.slice(0, 4).map((g) => Number.parseInt(g, 16)).join(":");
+}
+
 export async function payToRequest(
   boothId: string,
   guestId: string,
   song: Song,
   phoneInput: unknown,
   amount: number,
+  /** Where the request came from, to limit prompts. Null if unknown. */
+  address: string | null = null,
 ): Promise<Result> {
   const phone = cleanPhone(phoneInput);
   if (!phone) return fail("Enter an M-Pesa number, like 0712 345 678.");
 
   const reference = `MZ${Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join("")}`;
-  const phoneHash = createHmac("sha256", process.env.NOVAPAY_APP_KEY!).update(phone).digest("hex");
+  const scramble = (text: string) => createHmac("sha256", process.env.NOVAPAY_APP_KEY!).update(text).digest("hex");
+  const phoneHash = scramble(phone);
+  const addressHash = address ? scramble(`network ${network(address)}`) : null;
   // Saved before NovaPay is called, so a lost answer can't lose the payment.
-  const added = await addRequest(boothId, guestId, song, amount, { reference, phoneHash });
+  const added = await addRequest(boothId, guestId, song, amount, { reference, phoneHash, addressHash });
   if (!added.ok) return added;
   if (!added.data) return { ok: true, data: null };
 
@@ -55,7 +67,8 @@ export async function payToRequest(
     await db().begin(async (sql) => {
       await lockBooth(sql, boothId);
       const undone = await sql`
-        update mooziki_payments set state = 'failed', failure = 'failed', updated_at = now()
+        update mooziki_payments set state = 'failed', updated_at = now(),
+          failure = ${answer.why === "refused" ? "failed" : "not_sent"}
         where reference = ${reference} and state = 'starting' returning request_id`;
       if (undone.length)
         await sql`
@@ -105,7 +118,7 @@ export async function settleReference(reference: string) {
   if (found) await settleBooth(found.booth_id, { thorough: true });
 }
 
-/** The daily job. Works through every booth with unfinished money until time runs out. */
+/** The regular job (vercel.json). Works through every booth with unfinished money until time runs out. */
 export async function settleAll(milliseconds: number) {
   const stop = Date.now() + milliseconds;
   const booths = await db()`
@@ -115,27 +128,49 @@ export async function settleAll(milliseconds: number) {
       or (p.state = 'paid' and r.status <> 'played')
     group by 1 order by 2`;
   let failures = 0;
-  for (const { booth_id } of booths) {
+  // One booth's trouble mustn't hold up everyone else's refunds.
+  const attempt = async <T>(boothId: string, work: () => Promise<T>) => {
     try {
-      await settleBooth(booth_id, { thorough: true, refunds: 0 });
-      let last = await sendRefund(booth_id);
-      while (last !== "none" && Date.now() < stop) {
-        // NovaPay takes 30 refunds a minute, so a long list has to wait its turn.
-        if (last === "busy") await new Promise((done) => setTimeout(done, 3000));
-        last = await sendRefund(booth_id);
-      }
+      return await work();
     } catch (e) {
-      // One booth's trouble mustn't hold up everyone else's refunds.
       failures++;
-      console.error(`Couldn't settle booth ${booth_id}:`, e);
+      console.error(`Couldn't settle booth ${boothId}:`, e);
+      return null;
     }
+  };
+
+  for (const { booth_id } of booths) {
     if (Date.now() >= stop) break;
+    await attempt(booth_id, () => settleBooth(booth_id, { thorough: true, refunds: 0 }));
   }
+  // One refund per booth at a time, so a big night at one doesn't make the others wait.
+  let turns = booths.map((b) => b.booth_id as string);
+  while (turns.length && Date.now() < stop) {
+    const next: string[] = [];
+    let busy = false;
+    for (const id of turns) {
+      const answer = busy || Date.now() >= stop ? "busy" : await attempt(id, () => sendRefund(id));
+      if (answer === "busy") busy = true;
+      if (answer === "busy" || answer === "sent") next.push(id);
+    }
+    turns = next;
+    // NovaPay takes 30 refunds a minute, so a long list has to wait its turn.
+    if (busy && Date.now() < stop) await new Promise((done) => setTimeout(done, 3000));
+  }
+
+  // The same payments the README's query lists.
   const [left] = await db()`
-    select (count(*) filter (where state = 'refund_due' and refund_due_at <= now()))::int as due,
-      (count(*) filter (where state = 'refund_failed'))::int as failed
-    from mooziki_payments`;
-  return { booths: booths.length, failures, refundsStillDue: left.due as number, refundsFailed: left.failed as number };
+    select (count(*) filter (where p.state = 'refund_failed'))::int as failed,
+      (count(*) filter (where p.state in ('refund_due', 'refunding') and r.updated_at < now() - interval '2 hours'))::int as stuck,
+      (count(*) filter (where p.state = 'failed' and p.failure = 'unconfirmed' and p.created_at > now() - interval '7 days'))::int as unconfirmed
+    from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id`;
+  return {
+    booths: booths.length,
+    failures,
+    refundsFailed: left.failed as number,
+    refundsStuck: left.stuck as number,
+    unconfirmed: left.unconfirmed as number,
+  };
 }
 
 async function readResults(boothId: string, lookBack: string) {

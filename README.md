@@ -43,21 +43,22 @@ Guests pay through [NovaPay](https://pay.novaworks.pro). Skipped songs are refun
 a minute, and songs nobody played after 12 hours. Payments are off until everything here
 is done, and requests are free until then.
 
-1. Run `db/migrations/003_payments.sql` on the database **before** deploying this version.
-2. In NovaPay's settings, add a new key with the app id `mooziki` to `APP_KEYS`, and
-   `mooziki` to `REVERSAL_APPS`. The id must match exactly.
-3. In Vercel, for Production only:
+1. Run `db/migrations/003_payments.sql` and `004_payment_limits.sql` on the database
+   **before** deploying this version.
+2. Run `npm run payments:setup` in your own terminal. It makes the keys, adds Mooziki to
+   NovaPay's server and saves the first four settings below in Vercel. Nothing secret is shown.
+3. Deploy again.
 
 | Setting | What it is |
 | --- | --- |
-| `NOVAPAY_APP_KEY` | The key from step 2 |
-| `CRON_SECRET` | A long random string. Protects the daily refund job |
+| `NOVAPAY_APP_KEY` | Mooziki's key on NovaPay. Its app id there must be exactly `mooziki` |
+| `CRON_SECRET` | A long random string. Protects the regular refund job |
 | `SUPPORT_CONTACT` | Phone or email shown to guests whose payment or refund gets stuck |
 | `PAYMENTS_BOOTHS` | Booth codes that charge, like `ABCDE,FGHJK`, or `all` |
 | `NEXT_PUBLIC_BASE_FEE` | The price in KSh. 99 if missing |
 
 To stop charging, clear `PAYMENTS_BOOTHS` and redeploy. Keep the key and secret, or refunds
-stop too. The daily job runs at about 17:00 in Nairobi and logs an error if anything needs a look.
+stop too. A regular job runs every 15 minutes and logs an error if anything needs a look.
 
 Payments that need a person:
 
@@ -65,7 +66,7 @@ Payments that need a person:
 select p.receipt, p.reference, p.amount, p.state, p.failure, p.refund_tries, p.created_at
 from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
 where p.state = 'refund_failed' or p.failure = 'unconfirmed'
-  or (p.state in ('refund_due', 'refunding') and r.updated_at < now() - interval '1 day')
+  or (p.state in ('refund_due', 'refunding') and r.updated_at < now() - interval '2 hours')
 order by p.created_at desc;
 ```
 

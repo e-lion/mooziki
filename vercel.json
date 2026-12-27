@@ -1,4 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/settle", "schedule": "0 14 * * *" }]
+  "schedules": {
+    "settle-payments": { "schedule": "*/15 * * * *", "path": "/api/settle", "requestMethod": "GET" }
+  }
 }

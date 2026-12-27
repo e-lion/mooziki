@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "node --env-file-if-exists=.env.local --conditions=react-server --test --test-concurrency=1 tests/*.test.ts",
     "fake:novapay": "node --env-file-if-exists=.env.local scripts/fake-novapay.ts",
-    "db:password": "node scripts/db-password.mjs"
+    "db:password": "node scripts/db-password.mjs",
+    "payments:setup": "node scripts/payments-setup.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",
