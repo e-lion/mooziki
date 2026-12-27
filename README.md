@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mooziki
 
-## Getting Started
+Guests scan a DJ's code and request songs. The DJ runs the queue from a private
+link. Nobody signs in.
 
-First, run the development server:
+## Run it
 
 ```bash
+npm install
+docker compose up -d        # local Postgres, tables included
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+To try it on a real phone, open the app on your computer through its network
+address (shown by `npm run dev`), so the QR code points somewhere the phone can reach.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+`npm test` checks the booth rules against the database in `.env.local`. Tests
+delete the booths they make.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Go live
 
-## Learn More
+The tables are already in the shared Novaworks Supabase project, as
+`mooziki_booths` and `mooziki_song_requests`. The app has
+its own login there, `mooziki_app`, which can only use those two tables. What's left:
 
-To learn more about Next.js, take a look at the following resources:
+1. Run `npm run db:password` in your own terminal and follow its two steps. It
+   sets the login's password and gives you `DATABASE_URL` for Vercel.
+2. Deploy.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Don't use the main `postgres` login: it can read every other app's data.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+For a different database, run the files in `db/migrations/` on it once, in order.
+Then change the project name in the address that `npm run db:password` prints.
 
-## Deploy on Vercel
+## How it fits together
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Address | Who | What |
+| --- | --- | --- |
+| `/` | Everyone | Join a booth by code, or open one |
+| `/r/CODE` | Guests | Search, request, follow status |
+| `/booth/KEY` | The DJ | Queue, QR code, pause. The key is the only access control |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Requests are marked as tests and nothing is charged. The design is in
+`docs/superpowers/specs/`.

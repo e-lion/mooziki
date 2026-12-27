@@ -1,34 +1,21 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Atkinson_Hyperlegible_Next, Bungee } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const bungee = Bungee({ variable: "--font-bungee", weight: "400", subsets: ["latin"] });
+const atkinson = Atkinson_Hyperlegible_Next({ variable: "--font-atkinson", subsets: ["latin"], adjustFontFallback: false });
 
 export const metadata: Metadata = {
-  title: "Mooziki | Elevate Your DJ Experience",
-  description: "Request songs instantly at your favorite venues, pay a small fee, and hear your track played live.",
+  title: "Mooziki: request a song from the DJ",
+  description: "Scan the DJ's code, pick a song and see when it's up next. No app, no account.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: "#2d0d34", viewportFit: "cover" };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        {children}
-      </body>
+    <html lang="en" className={`${bungee.variable} ${atkinson.variable}`}>
+      <body className="antialiased">{children}</body>
     </html>
   );
 }
