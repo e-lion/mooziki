@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import * as booths from "@/lib/booths";
 import { GUEST_COOKIE, guestId, requestFee } from "@/lib/guest";
 import { payToRequest, takesPayments } from "@/lib/payments";
@@ -45,7 +45,11 @@ export async function requestSong(
       path: "/",
     });
   }
-  if (charge) return payToRequest(booth.id, guest, song, pay!.phone, fee);
+  if (charge) {
+    // Vercel sets this header itself, so it can't be made up.
+    const address = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || null;
+    return payToRequest(booth.id, guest, song, pay!.phone, fee, address);
+  }
   const added = await booths.addRequest(booth.id, guest, song, fee);
   return added.ok ? { ok: true, data: null } : added;
 }
