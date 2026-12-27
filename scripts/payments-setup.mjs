@@ -6,6 +6,9 @@ import { existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 
+// A fixed recent version: an old one already on the computer may not be able to sign in.
+const vercel = (args, options = { stdio: "inherit" }) => spawnSync("npx", ["-y", "vercel@69.10.0", ...args], options);
+
 /**
  * Runs on NovaPay's server. Puts Mooziki's key in place of any older one, leaves every other
  * app's alone, and goes back to the old settings if NovaPay doesn't come up again.
@@ -65,13 +68,13 @@ async function main() {
     process.exit(1);
   };
   if (!process.stdin.isTTY) quit("Run this in your own terminal, so it can ask you three questions.");
-  if (!existsSync(".vercel/project.json")) quit("First connect this folder to Vercel with: vercel link");
+  if (!existsSync(".vercel/project.json")) quit("First connect this folder to Vercel with: npx vercel link");
 
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (question, check, help) => {
     for (;;) {
       const answer = (await prompt.question(`${question}\n> `)).trim();
-      if (check(answer)) return answer;
+      if (await check(answer)) return answer;
       console.log(help);
     }
   };
@@ -82,8 +85,13 @@ async function main() {
   );
   const booths = await ask(
     "\nWhich booth should charge first? Enter its 5-letter code.",
-    (a) => /^[a-z0-9]{5}$/i.test(a),
-    "That's the code guests type, like ABCDE.",
+    async (a) => {
+      if (!/^[a-z0-9]{5}$/i.test(a)) return false;
+      const answer = await fetch(`https://mooziki.novaworks.pro/api/guest/${a.toUpperCase()}`).catch(() => null);
+      if (!answer || (!answer.ok && answer.status !== 404)) quit("Couldn't reach Mooziki to check that code. Nothing was changed.");
+      return answer.ok;
+    },
+    "No booth has that code. It's the one under the QR code on the DJ's screen.",
   );
   const login = await ask(
     "\nHow do you log in to NovaPay's server? Enter it like root@1.2.3.4",
@@ -106,7 +114,7 @@ Booth ${booths.toUpperCase()} starts charging the next time the site is deployed
 
   // First, so a sign-in problem shows up before anything changes.
   console.log("\nChecking you're signed in to Vercel...");
-  if (spawnSync("vercel", ["whoami"], { stdio: "inherit" }).status !== 0)
+  if (vercel(["whoami"]).status !== 0 && vercel(["login"]).status !== 0)
     quit("Couldn't sign in to Vercel. Nothing was changed.");
 
   const key = randomBytes(32).toString("hex");
@@ -121,7 +129,9 @@ Booth ${booths.toUpperCase()} starts charging the next time the site is deployed
     PAYMENTS_BOOTHS: booths.toUpperCase(),
   };
   for (const [name, value] of Object.entries(settings)) {
-    const saved = spawnSync("vercel", ["env", "add", name, "production", "--sensitive", "--force"], {
+    // The other two stay readable in Vercel, so they're easy to change there.
+    const secret = /KEY|SECRET/.test(name) ? "--sensitive" : "--no-sensitive";
+    const saved = vercel(["env", "add", name, "--environment", "production", secret, "--force", "--yes"], {
       input: value,
       stdio: ["pipe", "inherit", "inherit"],
     });
