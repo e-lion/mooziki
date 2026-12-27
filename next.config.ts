@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   async redirects() {
     // Addresses from when the app had accounts.
-    return ["/login", "/attendee/:path*", "/dj/:path*"].map((source) => ({
+    return ["/login", "/attendee/:path*", "/dj/:path+"].map((source) => ({
       source,
       destination: "/",
       permanent: false,
