@@ -2,10 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import * as booths from "@/lib/booths";
+import * as earnings from "@/lib/earnings";
 import { GUEST_COOKIE, guestId, requestFee } from "@/lib/guest";
 import { payToRequest, takesPayments } from "@/lib/payments";
 import type { Move, Result, Song } from "@/lib/types";
 
+const notOwner = { ok: false as const, error: "This payouts link doesn't work any more." };
 const noBooth = { ok: false as const, error: "This booth link doesn't work any more." };
 
 export async function openBooth(djName: string) {
@@ -74,4 +76,22 @@ export async function setBoothOpen(key: string, open: boolean): Promise<Result> 
   if (!booth) return noBooth;
   await booths.setOpen(booth.id, open === true);
   return { ok: true, data: null };
+}
+
+/** `phone` is only needed until the booth has a number saved. */
+export async function withdraw(key: string, phone: string | null): Promise<Result<number>> {
+  const booth = await booths.boothByKey(key);
+  return booth ? earnings.withdraw(booth.id, phone) : noBooth;
+}
+
+export async function markSent(ownerKey: string, id: string, receipt: string): Promise<Result> {
+  return earnings.isOwner(ownerKey) ? earnings.markSent(id, receipt) : notOwner;
+}
+
+export async function turnDown(ownerKey: string, id: string): Promise<Result> {
+  return earnings.isOwner(ownerKey) ? earnings.turnDown(id) : notOwner;
+}
+
+export async function changeNumber(ownerKey: string, id: string, phone: string): Promise<Result> {
+  return earnings.isOwner(ownerKey) ? earnings.changeNumber(id, phone) : notOwner;
 }

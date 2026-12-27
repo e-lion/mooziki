@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { TransactionSql } from "postgres";
 import { db } from "./db.ts";
-import type { BoothView, GuestRequest, Move, QueueRow, Result, Song } from "./types.ts";
+import type { BoothView, Earnings, GuestRequest, Move, QueueRow, Result, Song, Withdrawal } from "./types.ts";
 
 export interface Booth {
   id: string;
@@ -201,12 +201,38 @@ export async function boothView(booth: Booth): Promise<BoothView> {
     order by case when status in ('waiting', 'queued') then min(created_at) end asc nulls last,
       max(updated_at) desc
     limit 400`;
-  const [earned] = await db()<{ requests: number; amount: number }[]>`
-    select count(*)::int as requests, coalesce(sum(p.amount), 0)::int as amount
-    from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
-    where r.booth_id = ${booth.id} and r.status = 'played' and p.state = 'paid'`;
+  const earned = await boothEarnings(db(), booth.id);
   return { open: booth.open, rows: [...rows], earned };
 }
+
+/** The DJ's half of paid songs they played, less what they've withdrawn. */
+export async function boothEarnings(sql: ReturnType<typeof db> | TransactionSql, boothId: string): Promise<Earnings> {
+  // Whole-shilling totals of everything ever earned, so a leftover half carries over.
+  const [sum] = await sql`
+    select count(*)::int as requests,
+      coalesce(floor(sum(p.amount * p.dj_percent) / 100.0), 0)::int as amount,
+      coalesce(floor(sum(p.amount * p.dj_percent) filter (where r.updated_at <= now() - interval '1 day') / 100.0), 0)::int as ready,
+      (select coalesce(sum(amount), 0) from mooziki_withdrawals
+        where booth_id = ${boothId} and state <> 'turned_down')::int as taken,
+      (select payout_phone from mooziki_booths where id = ${boothId}) as phone
+    from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
+    where r.booth_id = ${boothId} and r.status = 'played' and p.state = 'paid'`;
+  const withdrawals = await sql<Withdrawal[]>`
+    select id, amount, state, receipt, updated_at as at from mooziki_withdrawals
+    where booth_id = ${boothId} order by created_at desc limit 20`;
+  return {
+    requests: sum.requests,
+    amount: sum.amount,
+    ready: sum.ready - sum.taken,
+    soon: sum.amount - sum.ready,
+    phone: sum.phone && showPhone(sum.phone).replace(/ \d{3} /, " ••• "),
+    withdrawals: withdrawals.map((w) => ({ ...w, at: new Date(w.at).toISOString() })),
+    contact: process.env.SUPPORT_CONTACT || null,
+  };
+}
+
+/** 254712345678 as people write it: 0712 345 678. */
+export const showPhone = (phone: string) => phone.replace(/^254(\d{3})(\d{3})(\d{3})$/, "0$1 $2 $3");
 
 export async function moveTrack(
   boothId: string,
@@ -249,6 +275,12 @@ export async function undoMove(boothId: string, move: Move): Promise<Result> {
           or (p.state = 'refund_due' and (p.refund_due_at <= now() or p.refund_tries > 0)))
         limit 1`;
       if (gone) return fail("That song is already being refunded.");
+      // From here its money can be withdrawn, so it has to stay played. The real time, not
+      // now(): this may have waited for a withdrawal to finish.
+      const [settled] = await sql`
+        select 1 from mooziki_song_requests where booth_id = ${boothId} and id::text = any(${ids})
+          and status = 'played' and updated_at <= clock_timestamp() - interval '1 day' limit 1`;
+      if (settled) return fail("That song was played over a day ago, so it can't be undone.");
       await sql`
         update mooziki_payments p set state = 'paid', refund_due_at = null, updated_at = now()
         from mooziki_song_requests r

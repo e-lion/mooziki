@@ -23,3 +23,7 @@ export const requestSong = remote("requestSong");
 export const moveSong = remote("moveSong");
 export const undoMove = remote("undoMove");
 export const setBoothOpen = remote("setBoothOpen");
+export const withdraw = remote("withdraw");
+export const markSent = remote("markSent");
+export const turnDown = remote("turnDown");
+export const changeNumber = remote("changeNumber");
