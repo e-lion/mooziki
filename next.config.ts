@@ -10,17 +10,15 @@ const nextConfig: NextConfig = {
     }));
   },
   async headers() {
-    return [
-      {
-        // The address is the DJ's key: don't leak it to other sites or search engines.
-        source: "/booth/:key*",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-          { key: "Cache-Control", value: "private, no-store" },
-        ],
-      },
-    ];
+    // The address is the DJ's or owner's key: don't leak it to other sites or search engines.
+    return ["/booth/:key*", "/payouts/:key*"].map((source) => ({
+      source,
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        { key: "Cache-Control", value: "private, no-store" },
+      ],
+    }));
   },
 };
 

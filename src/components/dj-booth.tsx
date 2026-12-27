@@ -2,11 +2,12 @@
 
 import { QrCode } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { moveSong, setBoothOpen, undoMove } from "@/lib/act";
+import { moveSong, setBoothOpen, undoMove, withdraw } from "@/lib/act";
 import { useLive } from "@/hooks/use-live";
 import { store } from "@/hooks/use-stored";
 import type { BoothView, Move, QueueRow } from "@/lib/types";
 import { Art } from "./art";
+import { EarningsSheet } from "./earnings";
 import { PrivateLink, Qr, ShareSheet } from "./share";
 
 type List = "waiting" | "queued" | "done";
@@ -37,6 +38,7 @@ export function DjBooth({
   const { data, offline, act } = useLive<BoothView>("/api/booth", initial, boothKey);
   const [list, setList] = useState<List>("waiting");
   const [sharing, setSharing] = useState(false);
+  const [counting, setCounting] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   useAwake();
 
@@ -92,12 +94,16 @@ export function DjBooth({
             <h1 className={`min-w-0 flex-1 basis-60 font-sign leading-none text-marigold wrap-anywhere ${djName.length > 16 ? "text-xl" : "text-3xl"}`}>
               {djName}
             </h1>
-            <div className="flex w-full gap-3 sm:w-auto">
-              <button className="btn btn-quiet min-w-0 flex-1 px-3" onClick={toggleOpen}>
+            <div className="flex w-full gap-2 sm:w-auto sm:gap-3">
+              <button className="btn btn-quiet min-w-0 flex-1 px-3 sm:flex-none sm:px-5" onClick={toggleOpen}>
                 {data.open ? "Pause requests" : "Resume requests"}
               </button>
-              <button className="btn btn-quiet min-w-0 flex-1 px-3" onClick={() => setSharing(true)}>
-                <QrCode aria-hidden className="size-6" /> Show code
+              <button className="btn btn-quiet min-w-0 flex-1 px-3 sm:flex-none sm:px-5" onClick={() => setSharing(true)}>
+                <QrCode aria-hidden className="hidden size-6 shrink-0 sm:block" /> Show code
+              </button>
+              {/* No amount here: the crowd can often see this screen. */}
+              <button className="btn btn-quiet min-w-0 flex-1 px-3 sm:flex-none sm:px-5" onClick={() => setCounting(true)}>
+                Earnings
               </button>
             </div>
           </div>
@@ -123,12 +129,6 @@ export function DjBooth({
                 <h2 id={`list-${name}`} className="text-2xl font-bold">
                   {NAMES[name]} {name !== "done" && <span className="text-lilac">{lists[name].length}</span>}
                 </h2>
-                {name === "done" && data.earned.requests > 0 && (
-                  <p className="mt-1 text-lg text-turquoise">
-                    Played: {data.earned.requests} paid {data.earned.requests === 1 ? "request" : "requests"}, KSh{" "}
-                    {data.earned.amount.toLocaleString("en-KE")}
-                  </p>
-                )}
                 {lists[name].length === 0 ? (
                   <p className="mt-3 text-lg text-lilac">
                     {name === "waiting" && "All caught up. New requests land here."}
@@ -185,6 +185,13 @@ export function DjBooth({
       </div>
 
       {sharing && <ShareSheet code={code} guestLink={guestLink} qr={qr} onClose={() => setSharing(false)} />}
+      {counting && (
+        <EarningsSheet
+          earned={data.earned}
+          onWithdraw={(phone) => act(null, () => withdraw(boothKey, phone))}
+          onClose={() => setCounting(false)}
+        />
+      )}
 
       {/* Only the poster prints. */}
       <div className="hidden text-center text-black print:block">

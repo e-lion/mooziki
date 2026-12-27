@@ -235,7 +235,8 @@ test("a played song is kept, counted and never refunded", async () => {
   await owner`update mooziki_song_requests set created_at = now() - interval '13 hours' where booth_id = ${b.id}`;
   await settle(b.id);
   assert.equal(nova.refunds.length, 0);
-  assert.deepEqual({ ...(await view(b.key)).earned }, { requests: 2, amount: 198 });
+  const { requests, amount } = (await view(b.key)).earned;
+  assert.deepEqual({ requests, amount }, { requests: 2, amount: 99 });
 });
 
 test("songs left for 12 hours are refunded by the regular job", async () => {

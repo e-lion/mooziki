@@ -25,7 +25,7 @@ rest pay.
 ## Go live
 
 The tables are already in the shared Novaworks Supabase project, as
-`mooziki_booths`, `mooziki_song_requests` and `mooziki_payments`. The app has
+`mooziki_booths`, `mooziki_song_requests`, `mooziki_payments` and `mooziki_withdrawals`. The app has
 its own login there, `mooziki_app`, which can only use Mooziki's tables. What's left:
 
 1. Run `npm run db:password` in your own terminal and follow its two steps. It
@@ -72,12 +72,26 @@ order by p.created_at desc;
 
 For `unconfirmed`, look for the reference on the M-Pesa statement: the guest may have paid.
 
+## Paying DJs
+
+DJs get half of each paid song they play, ready to withdraw a day later. They ask from
+Earnings on their booth page. NovaPay can't send money to them, so a person does:
+
+1. Run `db/migrations/005_dj_earnings.sql` on the database **before** deploying this version.
+2. Run `npm run payouts:link` in your own terminal, then deploy. It shows your private
+   payouts link once. Anyone with the link can see DJs' numbers, so keep it to yourself.
+   Running it again makes a new link and ends the old one.
+3. Open the link to see who's waiting. Send the M-Pesa, then enter its code to mark it sent.
+
+Nothing tells you when a DJ asks, so check the page regularly.
+
 ## How it fits together
 
 | Address | Who | What |
 | --- | --- | --- |
 | `/` | Everyone | Join a booth by code, or open one |
 | `/r/CODE` | Guests | Search, request, follow status |
-| `/booth/KEY` | The DJ | Queue, QR code, pause. The key is the only access control |
+| `/booth/KEY` | The DJ | Queue, QR code, pause, earnings. The key is the only access control |
+| `/payouts/KEY` | The owner | DJs' withdrawals. Same idea, one key |
 
-`src/lib/payments.ts` holds the money rules. The designs are in `docs/superpowers/specs/`.
+`src/lib/payments.ts` and `src/lib/earnings.ts` hold the money rules. The designs are in `docs/superpowers/specs/`.
