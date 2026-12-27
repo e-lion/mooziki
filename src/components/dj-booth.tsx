@@ -123,6 +123,12 @@ export function DjBooth({
                 <h2 id={`list-${name}`} className="text-2xl font-bold">
                   {NAMES[name]} {name !== "done" && <span className="text-lilac">{lists[name].length}</span>}
                 </h2>
+                {name === "done" && data.earned.requests > 0 && (
+                  <p className="mt-1 text-lg text-turquoise">
+                    Played: {data.earned.requests} paid {data.earned.requests === 1 ? "request" : "requests"}, KSh{" "}
+                    {data.earned.amount.toLocaleString("en-KE")}
+                  </p>
+                )}
                 {lists[name].length === 0 ? (
                   <p className="mt-3 text-lg text-lilac">
                     {name === "waiting" && "All caught up. New requests land here."}

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import * as booths from "@/lib/booths";
 import { GUEST_COOKIE, guestId, requestFee } from "@/lib/guest";
+import { payToRequest, takesPayments } from "@/lib/payments";
 import type { Move, Result, Song } from "@/lib/types";
 
 const noBooth = { ok: false as const, error: "This booth link doesn't work any more." };
@@ -19,9 +20,19 @@ export async function findBooth(code: string): Promise<Result<string>> {
     : { ok: false, error: "No booth has that code. Check the DJ's screen and try again." };
 }
 
-export async function requestSong(code: string, song: Song): Promise<Result> {
+/** `pay.price` is what the page showed. It's only checked, so nobody pays more than they saw. */
+export async function requestSong(
+  code: string,
+  song: Song,
+  pay?: { phone: string; price: number },
+): Promise<Result> {
   const booth = await booths.boothByCode(String(code));
   if (!booth) return { ok: false, error: "This booth no longer exists." };
+
+  const fee = requestFee();
+  const charge = takesPayments(booth.code) && fee > 0;
+  if (charge && pay?.price !== fee)
+    return { ok: false, error: `A request here costs KSh ${fee}. Reload this page to pay.` };
 
   let guest = await guestId();
   if (!guest) {
@@ -34,7 +45,9 @@ export async function requestSong(code: string, song: Song): Promise<Result> {
       path: "/",
     });
   }
-  return booths.addRequest(booth.id, guest, song, requestFee());
+  if (charge) return payToRequest(booth.id, guest, song, pay!.phone, fee);
+  const added = await booths.addRequest(booth.id, guest, song, fee);
+  return added.ok ? { ok: true, data: null } : added;
 }
 
 export async function moveSong(

@@ -1,5 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { type Booth, guestRequests } from "./booths";
+import { takesPayments } from "./payments";
+import type { GuestView } from "./types";
 
 export const GUEST_COOKIE = "mooziki_guest";
 
@@ -12,4 +15,15 @@ export async function guestId() {
 export function requestFee() {
   const fee = Number.parseInt(process.env.NEXT_PUBLIC_BASE_FEE ?? "", 10);
   return Number.isFinite(fee) && fee >= 0 ? fee : 99;
+}
+
+export async function guestView(booth: Booth): Promise<GuestView> {
+  const guest = await guestId();
+  const paid = takesPayments(booth.code);
+  return {
+    open: booth.open,
+    price: paid ? requestFee() : 0,
+    contact: process.env.SUPPORT_CONTACT || null,
+    requests: guest ? await guestRequests(booth.id, guest) : [],
+  };
 }

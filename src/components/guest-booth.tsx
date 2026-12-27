@@ -4,10 +4,20 @@ import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { requestSong } from "@/lib/act";
 import { useLive } from "@/hooks/use-live";
+import { store, useStored } from "@/hooks/use-stored";
 import type { GuestRequest, GuestView, Song, Status } from "@/lib/types";
 import { Art } from "./art";
 import { Livery } from "./livery";
 import { Sheet } from "./sheet";
+
+const PAYMENT: Record<NonNullable<GuestRequest["payment"]>, string> = {
+  pending: "Enter your PIN on your phone",
+  failed: "Not paid",
+  unconfirmed: "Payment not confirmed",
+  refunding: "Refund on its way",
+  refunded: "Refunded",
+  delayed: "Refund delayed",
+};
 
 const STATUS: Record<Status, string> = {
   waiting: "Sent to the DJ",
@@ -34,25 +44,45 @@ export function GuestBooth({
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const search = useSongSearch(term);
+  // Remembered from last time, until they type another.
+  const saved = useStored("mooziki_phone");
+  const [typed, setTyped] = useState<string | null>(null);
+  const phone = typed ?? saved ?? "";
+  const { price } = data;
   const input = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
 
   const active = new Set(
-    data.requests.filter((r) => r.status === "waiting" || r.status === "queued").map((r) => r.trackId),
+    data.requests
+      .filter((r) => r.status === "waiting" || r.status === "queued" || r.payment === "pending")
+      .map((r) => r.trackId),
   );
+
+  function pick(song: Song) {
+    setError("");
+    setPicked(song);
+  }
 
   async function send(song: Song) {
     setSending(true);
     setError("");
-    const result = await act(null, () => requestSong(code, song));
+    const result = await act(null, () => requestSong(code, song, price ? { phone, price } : undefined));
     setSending(false);
     if (!result?.ok) {
-      setError(result?.error ?? "That didn't send. Check your connection and try again.");
+      setError(
+        result?.error ??
+          (price
+            ? "We lost the connection. If a prompt reaches your phone, it's safe to enter your PIN."
+            : "That didn't send. Check your connection and try again."),
+      );
       return;
     }
+    if (price) store("mooziki_phone", phone);
     setPicked(null);
     setTerm("");
-    setAnnouncement(`${song.title} sent to ${djName}`);
+    setAnnouncement(
+      price ? `Enter your M-Pesa PIN on your phone to send ${song.title}` : `${song.title} sent to ${djName}`,
+    );
     window.scrollTo({ top: 0 });
   }
 
@@ -123,9 +153,9 @@ export function GuestBooth({
         )}
 
         {data.open && term.trim() ? (
-          <Results search={search} active={active} onPick={(song) => { setError(""); setPicked(song); }} />
+          <Results search={search} active={active} onPick={pick} />
         ) : (
-          <Requests requests={data.requests} open={data.open} />
+          <Requests requests={data.requests} open={data.open} contact={data.contact} onRetry={pick} />
         )}
       </div>
 
@@ -142,18 +172,48 @@ export function GuestBooth({
               <p className="mt-1 text-lg text-lilac wrap-anywhere">{picked.artist}</p>
             </div>
           </div>
-          <p className="mt-5 flex items-baseline justify-between gap-4 text-lg">
-            <span>Free while we&rsquo;re testing</span>
-            <s className="text-lilac">KSh {fee}</s>
-          </p>
-          {error && (
-            <p role="alert" className="mt-4 rounded-xl bg-coral p-3 font-bold text-night">
-              {error}
-            </p>
-          )}
-          <button className="btn btn-go mt-5 w-full" disabled={sending} onClick={() => send(picked)}>
-            {sending ? "Sending…" : "Request this song"}
-          </button>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(picked);
+            }}
+          >
+            {price ? (
+              <>
+                <label htmlFor="phone" className="mt-5 block text-lg font-bold">
+                  M-Pesa number
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  autoComplete="tel"
+                  className="field mt-2"
+                  placeholder="0712 345 678"
+                  maxLength={20}
+                  aria-describedby="promise"
+                  value={phone}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+                <p id="promise" className="mt-3 text-lg text-lilac">
+                  If the DJ doesn&rsquo;t play it, you get your money back.
+                </p>
+              </>
+            ) : (
+              <p className="mt-5 flex items-baseline justify-between gap-4 text-lg">
+                <span>Free while we&rsquo;re testing</span>
+                <s className="text-lilac">KSh {fee}</s>
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="mt-4 rounded-xl bg-coral p-3 font-bold text-night">
+                {error}
+              </p>
+            )}
+            <button className="btn btn-go mt-5 w-full" disabled={sending}>
+              {sending ? "Sending…" : price ? `Pay KSh ${price}` : "Request this song"}
+            </button>
+          </form>
           <button className="btn mt-1 w-full" disabled={sending} onClick={() => setPicked(null)}>
             Pick another
           </button>
@@ -202,7 +262,17 @@ function Results({
   );
 }
 
-function Requests({ requests, open }: { requests: GuestRequest[]; open: boolean }) {
+function Requests({
+  requests,
+  open,
+  contact,
+  onRetry,
+}: {
+  requests: GuestRequest[];
+  open: boolean;
+  contact: string | null;
+  onRetry: (song: Song) => void;
+}) {
   if (!requests.length)
     return open ? (
       <p className="px-5 py-4 text-lg text-lilac">
@@ -211,13 +281,23 @@ function Requests({ requests, open }: { requests: GuestRequest[]; open: boolean 
     ) : null;
 
   const next = requests.filter((r) => r.status === "queued");
-  const rest = requests.filter((r) => r.status !== "queued");
+  const pending = requests.filter((r) => r.payment === "pending");
+  const rest = requests.filter((r) => r.status !== "queued" && r.payment !== "pending");
   return (
     <section className="px-5 pt-4" aria-labelledby="mine">
       <h2 id="mine" className="text-xl font-bold">
         Your requests
       </h2>
       <ul className="mt-3 grid gap-3" aria-live="polite">
+        {pending.map((r) => (
+          <li key={r.id} className="flex items-center gap-4 rounded-2xl border-2 border-turquoise p-4">
+            <Art url={r.artUrl} className="size-18" />
+            <div className="min-w-0">
+              <p className="text-xl font-bold leading-tight text-turquoise">{PAYMENT.pending}</p>
+              <p className="mt-1 line-clamp-2 leading-snug">{r.title} goes to the DJ once you&rsquo;ve paid.</p>
+            </div>
+          </li>
+        ))}
         {next.map((r) => (
           <li key={r.id} className="turn-up flex items-center gap-4 rounded-2xl bg-marigold p-4 text-night">
             <Art url={r.artUrl} className="size-20" />
@@ -229,15 +309,37 @@ function Requests({ requests, open }: { requests: GuestRequest[]; open: boolean 
           </li>
         ))}
         {rest.map((r) => (
-          <li key={r.id} className="flex items-center gap-4 py-1">
+          <li key={r.id} className="flex flex-wrap items-center gap-x-4 py-1">
             <Art url={r.artUrl} />
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 text-lg font-bold leading-snug">{r.title}</p>
               <p className="truncate text-lilac">{r.artist}</p>
             </div>
-            <p className={`max-w-24 text-right leading-tight ${r.status === "waiting" ? "text-turquoise" : "text-lilac"}`}>
-              {STATUS[r.status]}
-            </p>
+            <div className="max-w-28 text-right leading-tight">
+              <p className={r.status === "waiting" ? "text-turquoise" : r.payment ? "text-marigold" : "text-lilac"}>
+                {r.payment ? PAYMENT[r.payment] : STATUS[r.status as Status]}
+              </p>
+              {open && (r.payment === "failed" || r.payment === "unconfirmed") && (
+                <button
+                  className="btn -mr-3 px-3 underline"
+                  aria-label={`Try again: ${r.title}`}
+                  onClick={() => onRetry({ trackId: r.trackId, title: r.title, artist: r.artist, artUrl: r.artUrl })}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+            {r.payment === "unconfirmed" && (
+              <p className="mt-2 basis-full">
+                If M-Pesa took the money, don&rsquo;t pay again yet. Contact {contact ?? "NovaWorks"}.
+              </p>
+            )}
+            {r.payment === "delayed" && (
+              <p className="mt-2 basis-full">
+                Contact {contact ?? "NovaWorks"}
+                {r.receipt && ` with M-Pesa receipt ${r.receipt}`}.
+              </p>
+            )}
           </li>
         ))}
       </ul>
