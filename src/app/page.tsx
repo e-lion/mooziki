@@ -9,7 +9,7 @@ export default function Home() {
         <div className="mx-auto max-w-5xl px-5">
           <h1 className="sign text-[clamp(3rem,15vw,8.5rem)]">Muziki</h1>
           <p className="mt-6 max-w-md text-balance text-xl sm:text-2xl">
-            Send the DJ a song from your phone. No app, no account.
+            Send the DJ a song from your phone.
           </p>
         </div>
         <Street className="mt-2" />
