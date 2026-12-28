@@ -1,4 +1,4 @@
-# Mooziki
+# Muziki
 
 Guests scan a DJ's code and request songs. The DJ runs the queue from a private
 link. Nobody signs in.
@@ -25,8 +25,8 @@ rest pay.
 ## Go live
 
 The tables are already in the shared Novaworks Supabase project, as
-`mooziki_booths`, `mooziki_song_requests`, `mooziki_payments` and `mooziki_withdrawals`. The app has
-its own login there, `mooziki_app`, which can only use Mooziki's tables. What's left:
+`mooziki_booths`, `mooziki_song_requests`, `mooziki_payments`, `mooziki_coins` and others starting the same way. The app has
+its own login there, `mooziki_app`, which can only use Muziki's tables. What's left:
 
 1. Run `npm run db:password` in your own terminal and follow its two steps. It
    sets the login's password and gives you `DATABASE_URL` for Vercel.
@@ -39,38 +39,49 @@ Then change the project name in the address that `npm run db:password` prints.
 
 ## Payments
 
-Guests pay through [NovaPay](https://pay.novaworks.pro). Skipped songs are refunded after
-a minute, and songs nobody played after 12 hours. Payments are off until everything here
-is done, and requests are free until then.
+Requests cost coins, and guests buy coins through [NovaPay](https://pay.novaworks.pro) at
+KSh 1 each. Skipped songs give their coins back after a minute, and songs nobody played
+after 12 hours. The app sends no M-Pesa refunds. Payments are off until everything here is
+done, and requests are free until then.
 
 1. Run `db/migrations/003_payments.sql` and `004_payment_limits.sql` on the database
    **before** deploying this version.
-2. Run `npm run payments:setup` in your own terminal. It makes the keys, adds Mooziki to
+2. Run `npm run payments:setup` in your own terminal. It makes the keys, adds Muziki to
    NovaPay's server and saves the first four settings below in Vercel. Nothing secret is shown.
-3. Deploy again.
+3. Run `006_coins.sql` on the database, deploy again, then run `007_coins_catch_up.sql`
+   straight after. It turns payments made before coins into coins, and is safe to repeat.
 
 | Setting | What it is |
 | --- | --- |
-| `NOVAPAY_APP_KEY` | Mooziki's key on NovaPay. Its app id there must be exactly `mooziki` |
-| `CRON_SECRET` | A long random string. Protects the regular refund job |
-| `SUPPORT_CONTACT` | Phone or email shown to guests whose payment or refund gets stuck |
+| `NOVAPAY_APP_KEY` | Muziki's key on NovaPay. Its app id there must be exactly `mooziki` |
+| `CRON_SECRET` | A long random string. Protects the regular job |
+| `SUPPORT_CONTACT` | Phone or email shown to guests whose payment gets stuck |
 | `PAYMENTS_BOOTHS` | Booth codes that charge, like `ABCDE,FGHJK`, or `all` |
 | `NEXT_PUBLIC_BASE_FEE` | The price in KSh. 99 if missing |
 
-To stop charging, clear `PAYMENTS_BOOTHS` and redeploy. Keep the key and secret, or refunds
-stop too. A regular job runs every 15 minutes and logs an error if anything needs a look.
+To stop charging, clear `PAYMENTS_BOOTHS` and redeploy. Keep the key and secret, or coins
+stop coming back too. A regular job runs every 15 minutes and logs an error if anything needs a look.
 
 Payments that need a person:
 
 ```sql
-select p.receipt, p.reference, p.amount, p.state, p.failure, p.refund_tries, p.created_at
-from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
-where p.state = 'refund_failed' or p.failure = 'unconfirmed'
-  or (p.state in ('refund_due', 'refunding') and r.updated_at < now() - interval '2 hours')
-order by p.created_at desc;
+select reference, amount, created_at from mooziki_payments
+where failure = 'unconfirmed' and created_at > now() - interval '7 days' order by created_at desc;
 ```
 
-For `unconfirmed`, look for the reference on the M-Pesa statement: the guest may have paid.
+Look for the reference on the M-Pesa statement: the guest may have paid.
+
+All the coins guests are holding, which is money you owe them songs for:
+
+```sql
+select sum(amount) from mooziki_coins;
+```
+
+## The old name
+
+The app was called Mooziki. Its database names, its NovaPay app id and this folder still are:
+nobody sees them, and changing them could break live payments. `next.config.ts` forwards the
+old address, so keep `mooziki.novaworks.pro` pointed at the same project.
 
 ## Paying DJs
 
@@ -95,4 +106,4 @@ Nothing tells you when a DJ asks, so check the page regularly.
 | `/booth/KEY` | The DJ | Queue, QR code, pause, earnings. The key is the only access control |
 | `/payouts/KEY` | The owner | DJs' withdrawals. Same idea, one key |
 
-`src/lib/payments.ts` and `src/lib/earnings.ts` hold the money rules. The designs are in `docs/superpowers/specs/`.
+`src/lib/payments.ts`, `src/lib/coins.ts` and `src/lib/earnings.ts` hold the money rules. The designs are in `docs/superpowers/specs/`.

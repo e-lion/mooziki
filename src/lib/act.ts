@@ -20,6 +20,7 @@ function remote<K extends keyof typeof Actions>(name: K): (typeof Actions)[K] {
 export const openBooth = remote("openBooth");
 export const findBooth = remote("findBooth");
 export const requestSong = remote("requestSong");
+export const getCoins = remote("getCoins");
 export const moveSong = remote("moveSong");
 export const undoMove = remote("undoMove");
 export const setBoothOpen = remote("setBoothOpen");

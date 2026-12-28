@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const changed = "mooziki:stored";
+const changed = "muziki:stored";
 
 function subscribe(listener: () => void) {
   window.addEventListener("storage", listener);

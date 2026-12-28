@@ -10,15 +10,25 @@ export interface Song {
 export interface GuestRequest extends Song {
   id: string;
   status: Status | "paying" | "expired";
-  /** Null when there's nothing to say: free, or paid and with the DJ. */
-  payment: "pending" | "failed" | "unconfirmed" | "refunding" | "refunded" | "delayed" | null;
-  receipt: string | null;
+  /** Coins it took. 0 if free, or not paid for. */
+  coins: number;
+  /**
+   * returning, returned: it wasn't played, so its coins go back. kept: the money came too
+   * late or short to send it, so it's in their coins. Null when there's nothing to say.
+   */
+  payment: "pending" | "failed" | "unconfirmed" | "returning" | "returned" | "kept" | null;
 }
 
 export interface GuestView {
   open: boolean;
-  /** What a request costs here in KSh. 0 is free. */
+  /** What a request costs here, in coins. 0 is free. */
   price: number;
+  /** What this browser can spend. */
+  coins: number;
+  /** How many coins can be bought at once. */
+  packs: number[];
+  /** Their latest purchase of coins alone, for a few minutes. */
+  buying: { coins: number; state: "pending" | "failed" | "unconfirmed" | "done" } | null;
   /** Who to ask about a payment that went wrong. */
   contact: string | null;
   requests: GuestRequest[];

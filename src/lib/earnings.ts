@@ -47,8 +47,8 @@ export function isOwner(key: unknown) {
 export async function openWithdrawals(): Promise<OpenWithdrawal[]> {
   const rows = await db()<OpenWithdrawal[]>`
     select w.id, b.dj_name as "djName", b.code, w.amount, w.phone, w.created_at as at,
-      (select count(*) from mooziki_payments p join mooziki_song_requests r on r.id = p.request_id
-        where r.booth_id = b.id and r.status = 'played' and p.state = 'paid')::int as songs,
+      (select count(*) from mooziki_song_requests r
+        where r.booth_id = b.id and r.status = 'played' and r.coins > 0)::int as songs,
       (select coalesce(sum(amount), 0) from mooziki_withdrawals s
         where s.booth_id = b.id and s.state = 'sent')::int as "sentBefore"
     from mooziki_withdrawals w join mooziki_booths b on b.id = w.booth_id

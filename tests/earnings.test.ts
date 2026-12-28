@@ -8,9 +8,7 @@ import { owner } from "./owner.ts";
 
 const made: string[] = [];
 after(async () => {
-  const mine = owner`select id from mooziki_song_requests where booth_id = any(${made})`;
   await owner`delete from mooziki_withdrawals where booth_id = any(${made})`;
-  await owner`delete from mooziki_payments where request_id in (${mine})`;
   await owner`delete from mooziki_booths where id = any(${made})`;
   await Promise.all([db().end(), owner.end()]);
 });
@@ -25,16 +23,13 @@ async function booth() {
   return { id: b.id, earned };
 }
 /** Paid songs whose request last changed `hours` ago. */
-async function songs(boothId: string, n: number, { hours = 25, status = "played", state = "paid" } = {}) {
+async function songs(boothId: string, n: number, { hours = 25, status = "played", coins = 99 } = {}) {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
     const [r] = await owner`
-      insert into mooziki_song_requests (booth_id, guest_id, track_id, title, artist, fee_amount, is_test, status, updated_at)
-      values (${boothId}, ${randomUUID()}, 1, 'Song', 'Artist', 99, false, ${status}, now() - ${`${hours} hours`}::interval)
+      insert into mooziki_song_requests (booth_id, guest_id, track_id, title, artist, fee_amount, is_test, status, coins, updated_at)
+      values (${boothId}, ${randomUUID()}, 1, 'Song', 'Artist', 99, false, ${status}, ${coins}, now() - ${`${hours} hours`}::interval)
       returning id`;
-    await owner`
-      insert into mooziki_payments (request_id, reference, amount, phone_hash, state)
-      values (${r.id}, ${randomUUID().slice(-12)}, 99, 'x', ${state})`;
     ids.push(r.id);
   }
   return ids;
@@ -48,9 +43,10 @@ const code = () => randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
 test("a DJ earns half of paid songs they played, and nothing else", async () => {
   const b = await booth();
   await songs(b.id, 3);
-  await songs(b.id, 1, { status: "skipped", state: "refunded" });
+  await songs(b.id, 1, { status: "skipped" });
   await songs(b.id, 1, { status: "waiting" });
-  await songs(b.id, 1, { status: "expired", state: "refund_due" });
+  await songs(b.id, 1, { status: "expired" });
+  await songs(b.id, 1, { coins: 0 });
   const e = await b.earned();
   assert.deepEqual([e.requests, e.amount, e.ready, e.soon], [3, 148, 148, 0]);
 });

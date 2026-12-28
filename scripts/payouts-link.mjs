@@ -26,7 +26,7 @@ if (saved.status !== 0) quit("Vercel didn't save it. Run this again.");
 console.log(`
 Your private payouts link. Save it now, it won't be shown again:
 
-https://mooziki.novaworks.pro/payouts/${key}
+https://muziki.novaworks.pro/payouts/${key}
 
 It works after the site is next deployed. Any older payouts link stops working then.
 `);

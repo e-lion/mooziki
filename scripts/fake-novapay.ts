@@ -19,10 +19,8 @@ export async function fakeNovaPay({ port = 0, auto = false } = {}) {
     sql,
     url: "",
     prompts: [] as { phone: string; amount: number; reference: string }[],
-    refunds: [] as string[],
-    /** Set these to make the next calls go wrong. */
+    /** Set this to make the next calls go wrong. */
     prompt: "ok" as "ok" | "refused" | "busy" | "lost",
-    refund: "ok" as "ok" | "failed" | "busy" | "setup" | "lost",
 
     async finish(reference: string, result: "COMPLETED" | "FAILED", amount?: number) {
       const receipt = result === "COMPLETED" ? `F${randomBytes(5).toString("hex").toUpperCase().slice(0, 9)}` : null;
@@ -32,9 +30,6 @@ export async function fakeNovaPay({ port = 0, auto = false } = {}) {
         where account_reference = ${reference} and status = 'PENDING' returning client_callback_url as url`;
       if (row?.url) await fetch(row.url, { method: "POST", body: "{}" }).catch(() => {});
       return receipt;
-    },
-    async finishRefund(receipt: string, result: "REVERSED" | "FAILED") {
-      await sql`update novapay_mpesa_reversals set status = ${result}, updated_at = now() where receipt_number = ${receipt}`;
     },
     async stop() {
       server.close();
@@ -69,24 +64,6 @@ export async function fakeNovaPay({ port = 0, auto = false } = {}) {
       return answer(200, { ResponseCode: "0", CheckoutRequestID: checkout });
     }
 
-    if (request.url === "/reversal") {
-      const receipt = body.receiptNumber as string;
-      if (fake.refund === "busy") return answer(429, { error: "Too many" });
-      if (fake.refund === "setup") return answer(403, { success: false, error: "This app is not allowed to reverse payments." });
-      const [old] = await sql`select status from novapay_mpesa_reversals where receipt_number = ${receipt}`;
-      if (old && old.status !== "FAILED")
-        return answer(200, { success: true, status: old.status === "REVERSED" ? "REVERSED" : "PENDING" });
-      fake.refunds.push(receipt);
-      const status = fake.refund === "failed" ? "FAILED" : "PENDING";
-      await sql`
-        insert into novapay_mpesa_reversals (receipt_number, app_id, amount, status)
-        select receipt_number, app_id, amount, ${status} from novapay_mpesa_transactions where receipt_number = ${receipt}
-        on conflict (receipt_number) do update set status = ${status}, updated_at = now()`;
-      if (status === "FAILED") return answer(502, { success: false, error: "M-Pesa did not accept the reversal.", status });
-      if (auto) setTimeout(() => fake.finishRefund(receipt, "REVERSED"), 6000);
-      if (fake.refund === "lost") return request.socket.destroy();
-      return answer(200, { success: true, status: "PENDING", receiptNumber: receipt });
-    }
     answer(404, {});
   });
   await new Promise<void>((ready) => server.listen(port, "127.0.0.1", ready));

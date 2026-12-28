@@ -4,7 +4,7 @@ import { OpenBooth, ReturnToBooth } from "@/components/home-forms";
 import { Livery } from "@/components/livery";
 
 export const metadata: Metadata = {
-  title: "Open a DJ booth on Mooziki",
+  title: "Open a DJ booth on Muziki",
   description: "Get a code your crowd can scan to request songs. You keep half of what guests pay for each one you play.",
 };
 

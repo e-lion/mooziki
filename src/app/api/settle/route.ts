@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`)
     return Response.json({ error: "Not allowed" }, { status: 401 });
   const summary = await settleAll(240_000);
-  if (summary.failures || summary.refundsFailed || summary.refundsStuck || summary.unconfirmed)
+  if (summary.failures || summary.unconfirmed)
     console.error("Some payments need a look. See the README.", summary);
   return Response.json(summary, { status: summary.failures ? 500 : 200 });
 }

@@ -105,7 +105,7 @@ export function OpenBooth() {
 }
 
 export function ReturnToBooth() {
-  const saved = useStored("mooziki_booth");
+  const saved = useStored("muziki_booth");
   if (!saved) return null;
   let booth: { key?: unknown; djName?: unknown };
   try {

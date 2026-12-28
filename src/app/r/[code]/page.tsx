@@ -8,7 +8,7 @@ type Props = { params: Promise<{ code: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const booth = await boothByCode((await params).code);
-  return { title: booth ? `Request a song from ${booth.djName}` : "Mooziki" };
+  return { title: booth ? `Request a song from ${booth.djName}` : "Muziki" };
 }
 
 export default async function GuestPage({ params }: Props) {

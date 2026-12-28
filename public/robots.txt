@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /booth/
-Sitemap: https://mooziki.novaworks.pro/sitemap.xml
+Sitemap: https://muziki.novaworks.pro/sitemap.xml

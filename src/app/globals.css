@@ -130,11 +130,20 @@
   .turn-up {
     animation: turn-up 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
+  /* New coins landed. In steps, like the sprite it is. */
+  .coin-spin {
+    animation: coin-spin 560ms steps(6) 2;
+  }
 }
 @keyframes rise {
   from {
     transform: translateY(2rem);
     opacity: 0;
+  }
+}
+@keyframes coin-spin {
+  50% {
+    transform: scaleX(0);
   }
 }
 @keyframes turn-up {
