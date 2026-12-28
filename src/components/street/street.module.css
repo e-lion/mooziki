@@ -1,0 +1,241 @@
+/*
+ * A matatu driving through Nairobi, in pixel art. Every length is in art pixels (--px),
+ * and every movement is in whole ones, so it steps like an old game.
+ * One beat is 0.48s. A coin arrives every two, just as the bus nods.
+ */
+.street {
+  --px: 2px;
+  --bus: calc(88 * var(--px));
+  position: relative;
+  height: calc(72 * var(--px));
+  overflow: hidden;
+}
+@media (min-width: 48rem) {
+  .street {
+    --px: 3px;
+  }
+}
+.street * {
+  image-rendering: pixelated;
+}
+
+/* A repeating strip, one tile wider than the page, so it can slide by a tile and start again. */
+.strip {
+  position: absolute;
+  bottom: calc(var(--up) * var(--px));
+  left: 0;
+  width: calc(100% + var(--tile) * var(--px));
+  height: calc(var(--high) * var(--px));
+  background-size: calc(var(--tile) * var(--px)) auto;
+  background-repeat: repeat-x;
+}
+.skyline {
+  --tile: 256;
+  --high: 46;
+  --up: 16;
+  background-image: url("./skyline.png");
+}
+.trees {
+  --tile: 160;
+  --high: 34;
+  --up: 16;
+  background-image: url("./trees.png");
+}
+.road {
+  --tile: 24;
+  --high: 16;
+  --up: 0;
+  background-image: url("./road.png");
+}
+
+/* Lines the bus up with the text above it. */
+.lane {
+  position: relative;
+  max-width: 64rem;
+  height: 100%;
+  margin: 0 auto;
+}
+/* A window onto one frame of a sheet whose frames are stacked. */
+.frame {
+  position: absolute;
+  overflow: hidden;
+  width: calc(var(--wide) * var(--px));
+  height: calc(var(--high) * var(--px));
+}
+.frame > * {
+  width: 100%;
+  height: calc(var(--frames) * 100%);
+  background-size: 100% 100%;
+}
+.bus {
+  --wide: 88;
+  --high: 53;
+  --frames: 8;
+  left: 1.25rem;
+  bottom: calc(11 * var(--px));
+}
+.bus > * {
+  background-image: url("./matatu.png");
+}
+.notes {
+  --wide: 44;
+  --high: 26;
+  --frames: 16;
+  left: calc(1.25rem - 24 * var(--px));
+  bottom: calc(46 * var(--px));
+}
+.notes > * {
+  background-image: url("./notes.png");
+}
+.pop {
+  --wide: 16;
+  --high: 20;
+  --frames: 8;
+  left: calc(1.25rem + var(--bus) - 5 * var(--px));
+  bottom: calc(15 * var(--px));
+}
+.pop > * {
+  background-image: url("./pop.png");
+}
+/* Starts at the bumper, so coins disappear as the bus reaches them. */
+.coins {
+  --wide: 48;
+  --high: 12;
+  --frames: 8;
+  left: calc(1.25rem + var(--bus) - 1 * var(--px));
+  bottom: calc(19 * var(--px));
+  width: 100vw;
+}
+.coins > * {
+  background-image: url("./coin.png");
+  background-size: calc(48 * var(--px)) 100%;
+  background-repeat: repeat-x;
+  width: calc(100% + 48 * var(--px));
+}
+
+.pause {
+  position: absolute;
+  right: 0.25rem;
+  top: 0;
+  display: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--color-lilac);
+  cursor: pointer;
+}
+.pause:has(:focus-visible) {
+  outline: 3px solid var(--color-turquoise);
+  outline-offset: -3px;
+}
+.pause path:last-child,
+.pause :checked + svg path:first-child {
+  display: none;
+}
+.pause :checked + svg path:last-child {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pause {
+    display: grid;
+  }
+  .skyline {
+    animation: slide 40.96s steps(256) infinite;
+  }
+  .trees {
+    animation: slide 7.68s steps(160) infinite;
+  }
+  .road {
+    animation: slide 0.48s steps(24) infinite;
+  }
+  .bus > *,
+  .pop > * {
+    animation: frames 0.96s steps(8) infinite;
+  }
+  .notes > * {
+    animation: frames 1.92s steps(16) infinite;
+  }
+  .coins > * {
+    animation: coins 0.96s infinite;
+  }
+  .street:has(:checked) * {
+    animation-play-state: paused;
+  }
+}
+@keyframes slide {
+  to {
+    transform: translateX(calc(var(--tile) * var(--px) * -1));
+  }
+}
+@keyframes frames {
+  to {
+    transform: translateY(-100%);
+  }
+}
+/* Along one pixel at a time, turning every six. */
+@keyframes coins {
+  0% {
+    transform: translate(calc(0 * var(--px)), 0%);
+    animation-timing-function: steps(6);
+  }
+  12.499% {
+    transform: translate(calc(-6 * var(--px)), 0%);
+    animation-timing-function: step-end;
+  }
+  12.5% {
+    transform: translate(calc(-6 * var(--px)), -12.5%);
+    animation-timing-function: steps(6);
+  }
+  24.999% {
+    transform: translate(calc(-12 * var(--px)), -12.5%);
+    animation-timing-function: step-end;
+  }
+  25% {
+    transform: translate(calc(-12 * var(--px)), -25%);
+    animation-timing-function: steps(6);
+  }
+  37.499% {
+    transform: translate(calc(-18 * var(--px)), -25%);
+    animation-timing-function: step-end;
+  }
+  37.5% {
+    transform: translate(calc(-18 * var(--px)), -37.5%);
+    animation-timing-function: steps(6);
+  }
+  49.999% {
+    transform: translate(calc(-24 * var(--px)), -37.5%);
+    animation-timing-function: step-end;
+  }
+  50% {
+    transform: translate(calc(-24 * var(--px)), -50%);
+    animation-timing-function: steps(6);
+  }
+  62.499% {
+    transform: translate(calc(-30 * var(--px)), -50%);
+    animation-timing-function: step-end;
+  }
+  62.5% {
+    transform: translate(calc(-30 * var(--px)), -62.5%);
+    animation-timing-function: steps(6);
+  }
+  74.999% {
+    transform: translate(calc(-36 * var(--px)), -62.5%);
+    animation-timing-function: step-end;
+  }
+  75% {
+    transform: translate(calc(-36 * var(--px)), -75%);
+    animation-timing-function: steps(6);
+  }
+  87.499% {
+    transform: translate(calc(-42 * var(--px)), -75%);
+    animation-timing-function: step-end;
+  }
+  87.5% {
+    transform: translate(calc(-42 * var(--px)), -87.5%);
+    animation-timing-function: steps(6);
+  }
+  100% {
+    transform: translate(calc(-48 * var(--px)), -87.5%);
+  }
+}
