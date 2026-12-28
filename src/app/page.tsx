@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { JoinBooth } from "@/components/home-forms";
-import { Livery } from "@/components/livery";
+import { Street } from "@/components/street";
 
 export default function Home() {
   return (
@@ -12,7 +12,7 @@ export default function Home() {
             Send the DJ a song from your phone. No app, no account.
           </p>
         </div>
-        <Livery className="mt-4 sm:h-24" />
+        <Street className="mt-2" />
       </header>
 
       <section
