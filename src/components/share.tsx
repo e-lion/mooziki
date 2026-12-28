@@ -70,7 +70,7 @@ export function PrivateLink() {
       </p>
       <ShareButton
         label="Send myself the link"
-        title="My Mooziki booth (private)"
+        title="My Muziki booth (private)"
         url={() => window.location.href}
         className="btn-go"
       />

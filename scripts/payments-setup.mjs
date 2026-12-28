@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 const vercel = (args, options = { stdio: "inherit" }) => spawnSync("npx", ["-y", "vercel@69.10.0", ...args], options);
 
 /**
- * Runs on NovaPay's server. Puts Mooziki's key in place of any older one, leaves every other
+ * Runs on NovaPay's server. Puts Muziki's key in place of any older one, leaves every other
  * app's alone, and goes back to the old settings if NovaPay doesn't come up again.
  * It travels as input, not as a command, so the key never shows in the server's process list.
  */
@@ -87,8 +87,8 @@ async function main() {
     "\nWhich booth should charge first? Enter its 5-letter code.",
     async (a) => {
       if (!/^[a-z0-9]{5}$/i.test(a)) return false;
-      const answer = await fetch(`https://mooziki.novaworks.pro/api/guest/${a.toUpperCase()}`).catch(() => null);
-      if (!answer || (!answer.ok && answer.status !== 404)) quit("Couldn't reach Mooziki to check that code. Nothing was changed.");
+      const answer = await fetch(`https://muziki.novaworks.pro/api/guest/${a.toUpperCase()}`).catch(() => null);
+      if (!answer || (!answer.ok && answer.status !== 404)) quit("Couldn't reach Muziki to check that code. Nothing was changed.");
       return answer.ok;
     },
     "No booth has that code. It's the one under the QR code on the DJ's screen.",
@@ -101,7 +101,7 @@ async function main() {
   const yes = await ask(
     `
 This will:
-- add a key for Mooziki on NovaPay's server, then restart NovaPay. Every app that takes
+- add a key for Muziki on NovaPay's server, then restart NovaPay. Every app that takes
   payments through it pauses for a few seconds, so pick a quiet moment.
 - save four settings in Vercel, for the live site only.
 

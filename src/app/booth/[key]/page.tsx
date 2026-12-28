@@ -6,7 +6,7 @@ import { DjBooth } from "@/components/dj-booth";
 import { boothByKey, boothView } from "@/lib/booths";
 
 export const metadata: Metadata = {
-  title: "Your booth on Mooziki",
+  title: "Your booth on Muziki",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

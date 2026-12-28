@@ -4,7 +4,7 @@ import { Payouts } from "@/components/payouts";
 import { isOwner, openWithdrawals, sentWithdrawals } from "@/lib/earnings";
 
 export const metadata: Metadata = {
-  title: "Pay DJs on Mooziki",
+  title: "Pay DJs on Muziki",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

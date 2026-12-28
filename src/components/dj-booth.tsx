@@ -43,7 +43,7 @@ export function DjBooth({
   useAwake();
 
   useEffect(() => {
-    store("mooziki_booth", JSON.stringify({ key: boothKey, djName }));
+    store("muziki_booth", JSON.stringify({ key: boothKey, djName }));
   }, [boothKey, djName]);
 
   useEffect(() => {

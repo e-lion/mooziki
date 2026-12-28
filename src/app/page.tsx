@@ -7,7 +7,7 @@ export default function Home() {
     <main className="flex min-h-dvh flex-col">
       <header className="pt-10 sm:pt-16">
         <div className="mx-auto max-w-5xl px-5">
-          <h1 className="sign text-[clamp(3rem,15vw,8.5rem)]">Mooziki</h1>
+          <h1 className="sign text-[clamp(3rem,15vw,8.5rem)]">Muziki</h1>
           <p className="mt-6 max-w-md text-balance text-xl sm:text-2xl">
             Send the DJ a song from your phone. No app, no account.
           </p>

@@ -43,7 +43,7 @@ export function EarningsSheet({
       <div role="status">
         {open && (
           <p className="mt-5 rounded-xl bg-night p-4 text-lg">
-            You asked for <strong>{ksh(open.amount)}</strong> on {day(open.at)}. Mooziki will send it to {number}.
+            You asked for <strong>{ksh(open.amount)}</strong> on {day(open.at)}. Muziki will send it to {number}.
           </p>
         )}
       </div>

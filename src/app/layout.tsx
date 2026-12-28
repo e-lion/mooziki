@@ -6,7 +6,7 @@ const bungee = Bungee({ variable: "--font-bungee", weight: "400", subsets: ["lat
 const atkinson = Atkinson_Hyperlegible_Next({ variable: "--font-atkinson", subsets: ["latin"], adjustFontFallback: false });
 
 export const metadata: Metadata = {
-  title: "Mooziki: request a song from the DJ",
+  title: "Muziki: request a song from the DJ",
   description: "Scan the DJ's code, pick a song and see when it's up next. No app, no account.",
 };
 

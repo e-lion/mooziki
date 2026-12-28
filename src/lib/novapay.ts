@@ -1,6 +1,6 @@
 import "server-only";
 
-/** Calls to NovaPay, our M-Pesa gateway. Both of these move real money. */
+/** Calls to NovaPay, our M-Pesa gateway. This asks a real phone for real money. */
 
 // Only tests and the local fake set NOVAPAY_URL.
 const base = () => process.env.NOVAPAY_URL || "https://pay.novaworks.pro/api/mpesa";
@@ -29,14 +29,14 @@ export async function sendPrompt(prompt: { phone: string; amount: number; refere
       phone: prompt.phone,
       amount: prompt.amount,
       accountReference: prompt.reference,
-      transactionDesc: "Song request",
+      transactionDesc: "Muziki coins",
       // Without a public address nothing is lost: open pages look for the result too.
       ...(host && { callbackUrl: `https://${host}/api/mpesa/${prompt.reference}` }),
     });
     if (status === 200 && body?.ResponseCode === "0") return { sent: true, checkoutId: String(body.CheckoutRequestID) };
     if (status === 429) return { sent: false, why: "busy" };
     if (status === 401 || status === 403) {
-      console.error(`NovaPay refused Mooziki's key (${status}). Check NOVAPAY_APP_KEY.`);
+      console.error(`NovaPay refused Muziki's key (${status}). Check NOVAPAY_APP_KEY.`);
       return { sent: false, why: "setup" };
     }
     // `details` is M-Pesa's own refusal. Without it, NovaPay never heard back.
@@ -51,27 +51,5 @@ export async function sendPrompt(prompt: { phone: string; amount: number; refere
     console.error(`NovaPay didn't answer prompt ${prompt.reference}: ${code ?? (e as Error).name}`);
     // It never connected, so nothing was asked for.
     return code === "ECONNREFUSED" || code === "ENOTFOUND" ? { sent: false, why: "setup" } : { sent: null };
-  }
-}
-
-/**
- * done: the money is back. asked: M-Pesa is working on it, or we don't know.
- * failed: nothing moved. busy, setup: not M-Pesa's verdict, so it doesn't count as a try.
- */
-export type RefundAnswer = "done" | "asked" | "failed" | "busy" | "setup";
-
-export async function askRefund(receipt: string): Promise<RefundAnswer> {
-  try {
-    const { status, body } = await call("/reversal", { receiptNumber: receipt, reason: "Song not played" });
-    if (status === 200) return body?.status === "REVERSED" ? "done" : "asked";
-    console.error(`NovaPay answered ${status} to the refund of ${receipt}: ${body?.error ?? "no reason given"}`);
-    if (status === 429) return "busy";
-    if (status === 401 || status === 403 || status === 503) return "setup";
-    // Any other server error may have come after M-Pesa was asked.
-    if (status >= 500 && body?.status !== "FAILED") return "asked";
-    return "failed";
-  } catch (e) {
-    console.error(`NovaPay didn't answer the refund of ${receipt}: ${(e as Error).name}`);
-    return "asked";
   }
 }
